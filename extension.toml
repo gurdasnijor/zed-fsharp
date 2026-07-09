@@ -10,6 +10,7 @@ repository = "https://github.com/gurdasnijor/zed-fsharp"
 fsac_custom_path = { type = "string", optional = true, description = "Custom path to fsautocomplete.dll for local FSAC testing" }
 fsac_custom_arguments = { type = "array", items = "string", default = [], description = "Additional arguments for fsautocomplete" }
 fsac_custom_args = { type = "array", items = "string", default = [], description = "Deprecated alias for fsac_custom_arguments" }
+tooltip_show_documentation_link = { type = "boolean", default = false, description = "Show FsAutoComplete documentation command links in hover tooltips. Zed does not support these command links, so this is disabled by default." }
 
 [language_servers.fsautocomplete]
 name = "fsautocomplete"

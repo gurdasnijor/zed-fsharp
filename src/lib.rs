@@ -14,11 +14,13 @@ struct FsharpExtension {}
 const CUSTOM_ARGS_SETTING: &str = "fsac_custom_arguments";
 const LEGACY_CUSTOM_ARGS_SETTING: &str = "fsac_custom_args";
 const CUSTOM_PATH_SETTING: &str = "fsac_custom_path";
+const TOOLTIP_SHOW_DOCUMENTATION_LINK_SETTING: &str = "tooltip_show_documentation_link";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct FsAutocompleteInitOptions {
     automatic_workspace_init: bool,
+    tooltip_show_documentation_link: bool,
 }
 
 fn get_string_array_setting(
@@ -43,6 +45,17 @@ fn get_custom_args(settings_object: Option<&Map<String, Value>>) -> Vec<String> 
     } else {
         get_string_array_setting(settings_object, LEGACY_CUSTOM_ARGS_SETTING)
     }
+}
+
+fn get_bool_setting(
+    settings_object: Option<&Map<String, Value>>,
+    key: &str,
+    default_value: bool,
+) -> bool {
+    settings_object
+        .and_then(|s| s.get(key))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(default_value)
 }
 
 fn get_fsac_acquisition(
@@ -181,11 +194,25 @@ impl zed::Extension for FsharpExtension {
 
     fn language_server_initialization_options(
         &mut self,
-        _language_server_id: &zed::LanguageServerId,
-        _worktree: &zed::Worktree,
+        language_server_id: &zed::LanguageServerId,
+        worktree: &zed::Worktree,
     ) -> zed::Result<Option<zed::serde_json::Value>> {
+        let settings = LspSettings::for_worktree(language_server_id.as_ref(), worktree)?.settings;
+        let settings_object = settings.as_ref().and_then(|v| v.as_object());
+        let tooltip_show_documentation_link = get_bool_setting(
+            settings_object,
+            TOOLTIP_SHOW_DOCUMENTATION_LINK_SETTING,
+            false,
+        );
+
+        println!(
+            "fsautocomplete initialization TooltipShowDocumentationLink: {}",
+            tooltip_show_documentation_link
+        );
+
         let initialization_options = FsAutocompleteInitOptions {
             automatic_workspace_init: true,
+            tooltip_show_documentation_link,
         };
 
         Ok(Some(serde_json::json!(initialization_options)))
