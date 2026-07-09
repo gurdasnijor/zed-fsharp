@@ -4,11 +4,12 @@ description = "F# language support for Zed"
 version = "0.0.9"
 schema_version = 1
 authors = ["Nathan Collins <me@nathancollins.dev>"]
-repository = "https://github.com/nathanjcollins/zed-fsharp"
+repository = "https://github.com/gurdasnijor/zed-fsharp"
 
 [settings]
-fsac_custom_path = { type = "string", optional = true, description = "Custom path to fsautocomplete binary" }
+fsac_custom_path = { type = "string", optional = true, description = "Custom path to fsautocomplete.dll for local FSAC testing" }
 fsac_custom_arguments = { type = "array", items = "string", default = [], description = "Additional arguments for fsautocomplete" }
+fsac_custom_args = { type = "array", items = "string", default = [], description = "Deprecated alias for fsac_custom_arguments" }
 
 [language_servers.fsautocomplete]
 name = "fsautocomplete"

@@ -11,22 +11,37 @@ use fsac::{acquire_fsac, FsacAcquisition};
 
 struct FsharpExtension {}
 
+const CUSTOM_ARGS_SETTING: &str = "fsac_custom_arguments";
+const LEGACY_CUSTOM_ARGS_SETTING: &str = "fsac_custom_args";
+const CUSTOM_PATH_SETTING: &str = "fsac_custom_path";
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct FsAutocompleteInitOptions {
     automatic_workspace_init: bool,
 }
 
-fn get_custom_args(settings_object: Option<&Map<String, Value>>) -> Vec<String> {
-    if let Some(args) = settings_object
-        .and_then(|s| s.get("fsac_custom_args"))
+fn get_string_array_setting(
+    settings_object: Option<&Map<String, Value>>,
+    key: &str,
+) -> Vec<String> {
+    settings_object
+        .and_then(|s| s.get(key))
         .and_then(|v| v.as_array())
-    {
-        args.iter()
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect()
+        .map(|args| {
+            args.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn get_custom_args(settings_object: Option<&Map<String, Value>>) -> Vec<String> {
+    let custom_args = get_string_array_setting(settings_object, CUSTOM_ARGS_SETTING);
+    if !custom_args.is_empty() {
+        custom_args
     } else {
-        Vec::new()
+        get_string_array_setting(settings_object, LEGACY_CUSTOM_ARGS_SETTING)
     }
 }
 
@@ -37,12 +52,16 @@ fn get_fsac_acquisition(
     custom_args: &Vec<String>,
 ) -> zed::Result<FsacAcquisition> {
     if let Some(custom_path) = settings_object
-        .and_then(|s| s.get("fsac_custom_path"))
+        .and_then(|s| s.get(CUSTOM_PATH_SETTING))
         .and_then(|v| v.as_str())
     {
+        println!(
+            "Using custom fsautocomplete path from {}: {}",
+            CUSTOM_PATH_SETTING, custom_path
+        );
         Ok(FsacAcquisition {
             fsac_path: PathBuf::from(custom_path),
-            env: Default::default(),
+            env: worktree.shell_env(),
         })
     } else {
         match acquire_fsac(language_server_id, worktree, custom_args) {
@@ -63,6 +82,54 @@ fn get_final_args(fsac_path: PathBuf, custom_args: &[String]) -> Vec<String> {
     final_args.extend_from_slice(custom_args);
     final_args.push("--adaptive-lsp-server-enabled".to_string());
     final_args
+}
+
+fn inferred_tfm_from_path(path: &std::path::Path) -> Option<String> {
+    path.components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .find(|component| component.starts_with("net") && component.len() > 3)
+        .map(String::from)
+}
+
+fn env_value(env: &[(String, String)], key: &str) -> Option<String> {
+    env.iter()
+        .find(|(candidate, _)| candidate == key)
+        .map(|(_, value)| value.clone())
+}
+
+fn log_language_server_command(
+    dotnet_path: &str,
+    fsac_path: &std::path::Path,
+    args: &[String],
+    env: &[(String, String)],
+) {
+    println!("fsautocomplete launch dotnet path: {}", dotnet_path);
+    println!(
+        "fsautocomplete launch fsautocomplete.dll path: {}",
+        fsac_path.to_string_lossy()
+    );
+    println!(
+        "fsautocomplete launch selected TFM from path: {}",
+        inferred_tfm_from_path(fsac_path).unwrap_or_else(|| "<unknown>".to_string())
+    );
+    println!("fsautocomplete launch args: {:?}", args);
+    println!(
+        "fsautocomplete launch env DOTNET_ROOT: {}",
+        env_value(env, "DOTNET_ROOT").unwrap_or_else(|| "<unset>".to_string())
+    );
+    println!(
+        "fsautocomplete launch env DOTNET_ROLL_FORWARD: {}",
+        env_value(env, "DOTNET_ROLL_FORWARD").unwrap_or_else(|| "<unset>".to_string())
+    );
+    println!(
+        "fsautocomplete launch env DOTNET_ROLL_FORWARD_TO_PRERELEASE: {}",
+        env_value(env, "DOTNET_ROLL_FORWARD_TO_PRERELEASE")
+            .unwrap_or_else(|| "<unset>".to_string())
+    );
+    println!(
+        "fsautocomplete launch env PATH: {}",
+        env_value(env, "PATH").unwrap_or_else(|| "<unset>".to_string())
+    );
 }
 
 impl zed::Extension for FsharpExtension {
@@ -94,14 +161,16 @@ impl zed::Extension for FsharpExtension {
         let settings_object = settings.as_ref().and_then(|v| v.as_object());
 
         let custom_args = get_custom_args(settings_object);
-        let acquisition = get_fsac_acquisition(
-            settings_object,
-            worktree,
-            language_server_id,
-            &custom_args,
-        )?;
+        let acquisition =
+            get_fsac_acquisition(settings_object, worktree, language_server_id, &custom_args)?;
 
-        let final_args = get_final_args(acquisition.fsac_path, &custom_args);
+        let final_args = get_final_args(acquisition.fsac_path.clone(), &custom_args);
+        log_language_server_command(
+            &dotnet_path,
+            &acquisition.fsac_path,
+            &final_args,
+            &acquisition.env,
+        );
 
         Ok(zed::Command {
             command: dotnet_path,
